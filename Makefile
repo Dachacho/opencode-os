@@ -12,14 +12,14 @@ $(IMAGE_OUT):
 build: ## Build the immutable Alpine + OpenCode squashfs image (build/out/)
 	@python3 scripts/build-image.py
 
-run: $(IMAGE_OUT) ## Boot straight into OpenCode with persistent state disk
-	@./scripts/run.sh
+run: $(IMAGE_OUT) ## Boot straight into OpenCode (optional WORKDIR=./my-repo)
+	@./scripts/run.sh $(if $(WORKDIR),"$(WORKDIR)")
 
-shell: $(IMAGE_OUT) ## Boot into a shell inside the VM (escape hatch)
-	@./scripts/run.sh --shell
+shell: $(IMAGE_OUT) ## Boot into a shell inside the VM (optional WORKDIR=./my-repo)
+	@./scripts/run.sh --shell $(if $(WORKDIR),"$(WORKDIR)")
 
-ephemeral: $(IMAGE_OUT) ## Boot with a tmpfs /home/agent (no state persisted)
-	@./scripts/run.sh --ephemeral
+ephemeral: $(IMAGE_OUT) ## Boot with a tmpfs /home/agent (optional WORKDIR=./my-repo)
+	@./scripts/run.sh --ephemeral $(if $(WORKDIR),"$(WORKDIR)")
 
 reset: ## Wipe persistent state disk (next boot starts factory-clean)
 	@rm -f $(STATE_IMG)

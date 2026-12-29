@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Top-level CLI wrapper for OpenCode OS.
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  TARGET="$(readlink "$SOURCE")"
+  case "$TARGET" in
+    /*) SOURCE="$TARGET" ;;
+    *) SOURCE="$DIR/$TARGET" ;;
+  esac
+done
+ROOT="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+IMAGE_OUT="$ROOT/build/out/rootfs.sqsh"
+STATE_IMG="${STATE_IMG:-$ROOT/build/state.img}"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  opencode-os [options] [DIR]           Boot straight into OpenCode (optionally mounting DIR at /workspace)
+  opencode-os shell [options] [DIR]     Boot into a shell inside the VM (escape hatch)
+  opencode-os ephemeral [options] [DIR] Boot with a tmpfs /home/agent (no state persisted)
+  opencode-os build                     Build the immutable Alpine + OpenCode squashfs image
+  opencode-os reset                     Wipe persistent state disk (next boot starts factory-clean)
+  opencode-os help | -h | --help        Show this help message
+
+Options (forwarded to scripts/run.sh):
+  -w, --workspace DIR   Mount DIR into /workspace via virtio-9p
+  -e, --env KEY[=VAL]   Pass an environment variable into the VM (repeatable)
+  --no-env              Disable automatic LLM API key pass-through
+  --shell               Drop into a shell instead of launching OpenCode
+  --ephemeral           Use a tmpfs /home/agent instead of build/state.img
+
+Examples:
+  opencode-os ./my-repo
+  opencode-os --ephemeral ./my-repo
+  opencode-os -e ANTHROPIC_API_KEY ./my-repo
+  opencode-os shell ./my-repo
+  opencode-os build
+  opencode-os reset
+EOF
+}
+
+require_image() {
+  if [ ! -f "$IMAGE_OUT" ]; then
+    echo "Image not built yet — run 'opencode-os build' (or 'make build') first." >&2
+    exit 1
+  fi
+}
+
+cmd="${1:-}"
+case "$cmd" in
+  help|-h|--help)
+    usage
+    exit 0
+    ;;
+  build)
+    exec python3 "$ROOT/scripts/build-image.py"
+    ;;
+  reset)
+    rm -f "$STATE_IMG"
+    echo "State reset ($STATE_IMG removed)."
+    exit 0
+    ;;
+  shell)
+    shift
+    require_image
+    exec "$ROOT/scripts/run.sh" --shell ${1+"$@"}
+    ;;
+  ephemeral)
+    shift
+    require_image
+    exec "$ROOT/scripts/run.sh" --ephemeral ${1+"$@"}
+    ;;
+  *)
+    require_image
+    exec "$ROOT/scripts/run.sh" ${1+"$@"}
+    ;;
+esac
