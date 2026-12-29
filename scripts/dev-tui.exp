@@ -10,7 +10,7 @@ set iso  "$root/build/alpine-virt-3.25.1-aarch64.iso"
 set rows [expr {[info exists env(ROWS)] ? $env(ROWS) : 40}]
 set cols [expr {[info exists env(COLS)] ? $env(COLS) : 120}]
 
-spawn qemu-system-aarch64 -M virt -cpu max -m 4096 -smp 2 \
+spawn qemu-system-aarch64 -M virt -accel hvf -cpu host -m 4096 -smp 2 \
   -drive if=pflash,format=raw,readonly=on,file=$fw \
   -drive if=pflash,format=raw,file=$vars \
   -drive file=$iso,format=raw,if=virtio,media=cdrom,readonly=on \
