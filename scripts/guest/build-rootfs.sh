@@ -35,6 +35,7 @@ apk --root "$ROOTFS" --initdb --arch aarch64 --no-cache add \
   jq \
   curl \
   openssh-client \
+  python3 \
   mkinitfs \
   linux-virt \
   >/tmp/apk-rootfs.log 2>&1

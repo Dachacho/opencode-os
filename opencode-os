@@ -26,14 +26,24 @@ Usage:
   opencode-os help | -h | --help        Show this help message
 
 Options (forwarded to scripts/run.sh):
-  -w, --workspace DIR   Mount DIR into /workspace via virtio-9p
-  -e, --env KEY[=VAL]   Pass an environment variable into the VM (repeatable)
-  --no-env              Disable automatic LLM API key pass-through
-  --shell               Drop into a shell instead of launching OpenCode
-  --ephemeral           Use a tmpfs /home/agent instead of build/state.img
+  -w, --workspace DIR        Mount DIR into /workspace via virtio-9p
+  -e, --env KEY[=VAL]        Pass an environment variable into the VM (repeatable)
+  --no-env                   Disable automatic LLM API key pass-through
+  -p, --port [HOST:]GUEST    Forward a VM port to localhost on your Mac (repeatable)
+  -c, --continue             Resume the last OpenCode session
+  -s, --session ID           Resume a specific OpenCode session
+  --shell                    Drop into a shell instead of launching OpenCode
+  --ephemeral                Use a tmpfs /home/agent instead of build/state.img
+  -- <args...>               Pass extra arguments directly to opencode
+
+Environment:
+  VERBOSE=1                  Show kernel console logs on boot and shutdown
+  MEM=2048  CPUS=2  STATE_SIZE=2G
 
 Examples:
   opencode-os ./my-repo
+  opencode-os -p 3000 ./my-repo
+  opencode-os -c ./my-repo
   opencode-os --ephemeral ./my-repo
   opencode-os -e ANTHROPIC_API_KEY ./my-repo
   opencode-os shell ./my-repo
