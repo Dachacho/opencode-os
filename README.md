@@ -2,7 +2,7 @@
 
 > A tiny Linux image that boots straight into OpenCode. No login screen. No desktop. Nothing else.
 
-**Status: day 0 — spike.** Nothing boots yet. This repo starts with the first bring-up: get stock Alpine running in QEMU on Apple Silicon, auto-login, and land in the OpenCode TUI.
+**Status: day 1 — spike works.** Stock Alpine 3.25.1 (aarch64) boots in QEMU 11.2 on Apple Silicon with UEFI, root auto-logs in on the serial console, and **OpenCode v2.7.0's TUI launches inside it**. Not baked into an image yet — it's still the live ISO + manual/scripted install. See [docs/DAY1.md](docs/DAY1.md).
 
 ## What it is
 
@@ -19,8 +19,10 @@
 
 ## Roadmap
 
-- [ ] Day 1: stock Alpine arm64 boots in QEMU on Apple Silicon
-- [ ] Auto-login → `opencode` runs in tty1 → TUI on screen
+- [x] Day 1: stock Alpine arm64 boots in QEMU on Apple Silicon
+- [x] `opencode` runs inside → TUI launches on the serial console (manual + scripted bring-up)
+- [ ] Auto-login → `opencode` starts automatically in tty1
+- [ ] Persistent disk image with OpenCode baked in (no live-ISO install each boot)
 - [ ] `make build`, `make run`, `make reset`
 - [ ] State disk separate from the OS image
 - [ ] Boot splash with `booted in Xs · Y MB`
