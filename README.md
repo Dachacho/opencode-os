@@ -1,71 +1,72 @@
-# OpenCode OS (working name)
+# OpenCode OS
 
 > A tiny Linux image that boots straight into OpenCode. No login screen. No desktop. Nothing else.
 
-**Status: Phase 3 complete.** `make build` (or `./opencode-os build`) builds a **~198 MB** immutable Alpine 3.25 (aarch64) squashfs image with OpenCode v2.7.0 and a minimal coding toolkit baked in (no Docker, no `sudo`). `./opencode-os ./my-repo` direct-boots the Linux kernel in QEMU (Apple Silicon HVF), mounts only that repo at `/workspace` via `virtio-9p`, passes LLM API keys securely via an ephemeral read-only 9p file, supports port forwarding, live terminal resizing (`SIGWINCH`), and session passthrough, and lands in the OpenCode TUI in **~3 seconds** with a separate persistent state disk and clean quiet shutdown.
+![OpenCode OS demo](docs/demo.gif)
+
+| | |
+| --- | --- |
+| **Image size** | `~198 MB` (immutable Alpine 3.25 zstd squashfs + OpenCode v2.7.0 + `git`, `ripgrep`, `fd`, `jq`, `curl`, `bash`, `ssh`, `python3`) |
+| **Boot time** | `~0.2s` Linux kernel / `~2.5s` to interactive OpenCode TUI (QEMU HVF direct kernel boot — no UEFI, no GRUB) |
+| **Host dependencies** | `qemu` + macOS built-in `python3` (no Docker, no `sudo`) |
+| **Isolation** | Read-only OS disk, single-directory `virtio-9p` `/workspace` mount, separate `state.img` (`/home/agent`) |
 
 ## Quickstart
 
 ```sh
 brew install qemu
-./opencode-os build         # ~1–2m, produces build/out/{vmlinuz,initramfs,rootfs.sqsh} (~198 MB)
+./opencode-os build         # ~1–2m, builds build/out/{vmlinuz,initramfs,rootfs.sqsh}
 make install                # optional: symlink opencode-os into /usr/local/bin (or BINDIR=~/.local/bin)
-./opencode-os ./my-repo     # ~3s from power-on to OpenCode TUI (Ctrl+C twice to quit & power off)
+./opencode-os ./my-repo     # straight into the OpenCode TUI (Ctrl+C twice to quit & power off)
 ```
 
-With `make install` you can launch from anywhere with `opencode-os .`. Remove the symlink anytime with `make uninstall`.
+After `make install`, launch from anywhere with `opencode-os .` (remove anytime with `make uninstall`).
 
-Other commands:
+## Common commands
 
 ```sh
-./opencode-os -p 3000 ./my-repo              # forward guest port 3000 to localhost:3000
-./opencode-os -p 8080:3000 ./my-repo         # forward guest port 3000 to localhost:8080 (repeatable)
+./opencode-os ./my-repo                      # mount ./my-repo at /workspace and launch OpenCode
+./opencode-os -p 3000 ./my-repo              # forward guest port 3000 -> localhost:3000 (or HOST:GUEST, repeatable)
 ./opencode-os -c ./my-repo                   # resume the last OpenCode session
 ./opencode-os -s <session-id> ./my-repo      # resume a specific OpenCode session
-./opencode-os ./my-repo -- <args...>         # pass extra arguments directly to opencode
 ./opencode-os --ephemeral ./my-repo          # tmpfs /home/agent (nothing persisted)
-./opencode-os -e ANTHROPIC_API_KEY ./my-repo # pass an extra env var (KEY or KEY=VAL)
 ./opencode-os --no-env ./my-repo             # disable automatic API key pass-through
-./opencode-os shell ./my-repo                # drop into a shell inside the VM (escape hatch)
-./opencode-os reset                          # wipe build/state.img so next boot starts factory-clean
-
-make run WORKDIR=./my-repo PORTS=3000        # equivalent Make targets (run, shell, ephemeral)
-make install                                 # symlink opencode-os into BINDIR (/usr/local/bin)
-make uninstall                               # remove symlink from BINDIR
-make reset                                   # wipe build/state.img
-make clean                                   # remove built artifacts (keeps download cache)
+./opencode-os -e MY_VAR=1 ./my-repo          # pass an extra env var (KEY or KEY=VAL, repeatable)
+./opencode-os ./my-repo -- <args...>         # forward extra args straight to opencode
+./opencode-os shell ./my-repo                # drop into a shell inside the VM
+./opencode-os reset                          # wipe build/state.img for a factory-clean boot
 ```
 
-Env overrides for `run` / `opencode-os`: `MEM=2048` (MB), `CPUS=2`, `STATE_SIZE=2G`, `PORTS=3000`, `VERBOSE=1` (show kernel console logs on boot and shutdown).
+Equivalent `make` targets exist (`make build`, `make run WORKDIR=./my-repo PORTS=3000`, `make shell`, `make ephemeral`, `make reset`, `make clean`, `make install`, `make uninstall`).
 
-## Architecture
+Runtime env overrides: `MEM=2048` (MB), `CPUS=2`, `STATE_SIZE=2G`, `PORTS=3000`, `VERBOSE=1` (show kernel boot/shutdown logs).
 
-- **Direct kernel boot** (`-kernel vmlinuz -initrd initramfs`) on QEMU `virt` + Apple Hypervisor Framework (`-accel hvf -cpu host`) — skips UEFI and GRUB (~0.4s to PID 1).
-- **Immutable rootfs (`rootfs.sqsh`):** zstd-compressed squashfs mounted `ro` with QEMU `readonly=on`, containing OpenCode and a minimal coding toolkit (`git`, `ripgrep`, `fd`, `jq`, `curl`, `bash`, `openssh-client`, `python3`). Even root inside the VM cannot mutate the OS image.
-- **Minimal PID 1 ([scripts/guest/opencode-init](scripts/guest/opencode-init)):** brings up loopback + static QEMU user-net (`10.0.2.15`), mounts `/dev/vdb` at `/home/agent` (auto-formatting on first boot), mounts the host repo at `/workspace` (when provided), imports env vars from the read-only 9p env mount, shows a polished boot splash, drops to non-root user `agent`, and runs `opencode --standalone` (with optional `-c`, `-s <id>`, or extra `-- <args...>`). Cleanly unmounts state and powers off quietly on exit (`VERBOSE=1` to see kernel logs).
-- **Single-repo sandbox (`virtio-9p`):** `./opencode-os ./my-repo` exposes only that directory at `/workspace` inside the guest — the rest of your host filesystem stays unreachable.
-- **Port forwarding:** `-p [HOST:]GUEST` (repeatable, or `PORTS=3000` with `make run`) forwards guest dev servers straight to `localhost` on your Mac via QEMU user-net `hostfwd`.
-- **Live terminal resize (`SIGWINCH`):** host window resizes are streamed over `virtio-serial` so OpenCode and interactive shells reflow cleanly without clipping or restarting.
-- **Session & argument passthrough:** `-c` resumes the last session, `-s <id>` resumes a specific session, and `-- <args...>` forwards additional flags straight to `opencode`.
-- **API key & env pass-through:** common LLM API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, etc.) are forwarded automatically when set on the host, plus explicit `-e KEY[=VAL]` overrides or `--no-env` to opt out. Secrets are passed via an ephemeral read-only 9p file — never on the kernel command line.
-- **Separate state disk (`build/state.img`):** writable `ext4` volume mounted at `/home/agent` for auth, config, and OpenCode sessions. `./opencode-os reset` / `make reset` deletes it cleanly.
+## How it works
+
+- **Direct kernel boot:** QEMU `virt` + Apple Hypervisor Framework (`-accel hvf -cpu host`) boots `vmlinuz` and `initramfs` straight into PID 1 — no UEFI, no GRUB.
+- **Immutable squashfs:** `rootfs.sqsh` is zstd-compressed and attached `readonly=on`. Even root inside the VM can't mutate the OS image.
+- **Minimal PID 1 ([scripts/guest/opencode-init](scripts/guest/opencode-init)):** brings up loopback and QEMU user-net, mounts `/dev/vdb` at `/home/agent` (auto-formatting on first boot), mounts `/workspace` when provided, loads forwarded env/args, shows a short boot splash, drops to non-root `agent`, and `exec`s `opencode --standalone` (with optional `-c`, `-s`, or `-- <args...>`). Cleanly unmounts and powers off on exit.
+- **`virtio-9p` + host-UID matching:** only the directory you pass is exposed at `/workspace`, and the guest `agent` matches your host UID so edited files keep sane ownership.
+- **Ephemeral read-only 9p secret pass-through:** common LLM API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, etc.) and `-e` overrides are written to a `0600` temp file mounted read-only over 9p — never placed on the kernel command line. Use `--no-env` to opt out.
+- **`virtio-serial` live resize:** host terminal `SIGWINCH` events stream over a `virtio-serial` socket so OpenCode and shells reflow cleanly as you resize your window.
+- **Separate state disk (`build/state.img`):** writable `ext4` image mounted at `/home/agent` for auth, config, and sessions. Guest dev servers reach your Mac via `-p [HOST:]GUEST` (`hostfwd`).
 
 ## What it's not
 
-- Not a new kernel — a preconfigured Linux appliance with one job.
+- Not a new kernel — a tiny, single-purpose Linux appliance.
 - Not a desktop or browser VM — pure terminal TUI over the QEMU serial console.
-- Not a product yet.
+- Not a hardened multi-tenant sandbox (QEMU user-net + 9p is great for keeping an agent focused on one repo, not running hostile code).
 
 ## Roadmap
 
 - [x] Day 1: stock Alpine arm64 boots in QEMU on Apple Silicon + OpenCode TUI launches
-- [x] Phase 1: unattended `make build` -> immutable ~172 MB squashfs image (no Docker / no `sudo`)
-- [x] Phase 1: direct kernel boot (~3s) -> auto-launch `opencode` as non-root `agent`
-- [x] Phase 1: separate state disk (`build/state.img`), `make run`, `make reset`, `make shell`, `make ephemeral`
+- [x] Phase 1: unattended `make build` -> immutable squashfs image (no Docker, no `sudo`)
+- [x] Phase 1: direct kernel boot -> auto-launch `opencode` as non-root `agent`
+- [x] Phase 1: separate state disk (`build/state.img`), `run`, `reset`, `shell`, `ephemeral`
 - [x] Phase 2: single-repo mount (`./opencode-os ./my-repo` via `virtio-9p` into `/workspace`)
-- [x] Phase 2: minimal coding toolkit (`git`, `ripgrep`, `fd`, `jq`, `curl`, `bash`, `openssh-client`, `python3`) + API key pass-through
+- [x] Phase 2: minimal coding toolkit (`git`, `ripgrep`, `fd`, `jq`, `curl`, `bash`, `ssh`, `python3`) + API key pass-through
 - [x] Phase 3: port forwarding (`-p [HOST:]GUEST`), live terminal resize (`SIGWINCH` via `virtio-serial`), session & arg passthrough (`-c`, `-s`, `-- <args...>`), boot splash + quiet shutdown (`VERBOSE=1`), `make install` / `make uninstall`
-- [ ] Phase 3: 25-second demo + write-up
+- [x] Phase 3: recorded demo + public-ready README
 
 ## Requirements
 
