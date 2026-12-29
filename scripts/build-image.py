@@ -19,7 +19,6 @@ import sys
 import threading
 import time
 import tty
-import urllib.request
 from pathlib import Path
 
 
@@ -31,7 +30,7 @@ GUEST_DIR = ROOT / "scripts" / "guest"
 
 ALPINE_VERSION = "3.25.1"
 ISO_NAME = f"alpine-virt-{ALPINE_VERSION}-aarch64.iso"
-ISO_URL = f"https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/{ISO_NAME}"
+ISO_URL = f"https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/{ISO_NAME}"
 
 OPENCODE_VERSION = "v2.7.0"
 TGZ_NAME = "opencode-linux-arm64-musl.tar.gz"

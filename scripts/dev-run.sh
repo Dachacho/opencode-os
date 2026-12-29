@@ -17,7 +17,7 @@ QEMU_SHARE="$(brew --prefix qemu 2>/dev/null || echo /opt/homebrew)/share/qemu"
 ISO="$B/alpine-virt-3.25.1-aarch64.iso"
 if [ ! -f "$ISO" ]; then
   echo "downloading Alpine 3.25.1 virt ISO..."
-  curl -fL --progress-bar -o "$ISO" https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/alpine-virt-3.25.1-aarch64.iso
+  curl -fL --progress-bar -o "$ISO" https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-virt-3.25.1-aarch64.iso
 fi
 
 TGZ="$B/opencode-linux-arm64-musl.tar.gz"
