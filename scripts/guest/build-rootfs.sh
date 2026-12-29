@@ -6,6 +6,7 @@ set -eu
 HOST_URL="$1"
 TGZ_NAME="$2"
 ALPINE_REPO="http://dl-cdn.alpinelinux.org/alpine/v3.25/main"
+ALPINE_COMMUNITY_REPO="http://dl-cdn.alpinelinux.org/alpine/v3.25/community"
 ROOTFS="/tmp/rootfs"
 
 echo "[builder] installing host-side build utilities (squashfs-tools, curl)..."
@@ -15,7 +16,7 @@ apk add --no-cache squashfs-tools curl >/tmp/apk-host.log 2>&1
 echo "[builder] bootstrapping minimal Alpine 3.25 aarch64 rootfs..."
 mkdir -p "$ROOTFS/etc/apk"
 cp -a /etc/apk/keys "$ROOTFS/etc/apk/keys"
-printf '%s\n' "$ALPINE_REPO" > "$ROOTFS/etc/apk/repositories"
+printf '%s\n%s\n' "$ALPINE_REPO" "$ALPINE_COMMUNITY_REPO" > "$ROOTFS/etc/apk/repositories"
 
 apk --root "$ROOTFS" --initdb --arch aarch64 --no-cache add \
   alpine-baselayout \
@@ -27,6 +28,13 @@ apk --root "$ROOTFS" --initdb --arch aarch64 --no-cache add \
   ca-certificates-bundle \
   e2fsprogs \
   ncurses-terminfo-base \
+  bash \
+  git \
+  ripgrep \
+  fd \
+  jq \
+  curl \
+  openssh-client \
   mkinitfs \
   linux-virt \
   >/tmp/apk-rootfs.log 2>&1
@@ -59,12 +67,17 @@ if ! grep -q '^agent:' "$ROOTFS/etc/group"; then
   echo 'agent:x:1000:' >> "$ROOTFS/etc/group"
 fi
 if ! grep -q '^agent:' "$ROOTFS/etc/passwd"; then
-  echo 'agent:x:1000:1000:OpenCode Agent:/home/agent:/bin/sh' >> "$ROOTFS/etc/passwd"
+  echo 'agent:x:1000:1000:OpenCode Agent:/home/agent:/bin/bash' >> "$ROOTFS/etc/passwd"
 fi
 if ! grep -q '^agent:' "$ROOTFS/etc/shadow"; then
   echo 'agent:!:19700:0:99999:7:::' >> "$ROOTFS/etc/shadow"
 fi
 chown 1000:1000 "$ROOTFS/home/agent" "$ROOTFS/workspace"
+
+cat > "$ROOTFS/etc/gitconfig" << 'EOF'
+[safe]
+	directory = *
+EOF
 
 printf 'opencode-os\n' > "$ROOTFS/etc/hostname"
 cat > "$ROOTFS/etc/hosts" << 'EOF'
