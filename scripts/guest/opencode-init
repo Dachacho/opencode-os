@@ -1,0 +1,95 @@
+#!/bin/sh
+# Minimal PID 1 init for OpenCode OS.
+# Root (/) is a read-only squashfs; /home/agent lives on a writable state disk (/dev/vdb).
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+mountpoint -q /proc || mount -t proc proc /proc
+mountpoint -q /sys || mount -t sysfs sysfs /sys
+mountpoint -q /dev || mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /dev/shm /tmp /run
+mountpoint -q /dev/pts || mount -t devpts -o gid=5,mode=620,ptmxmode=666 devpts /dev/pts
+mountpoint -q /dev/shm || mount -t tmpfs -o mode=1777 tmpfs /dev/shm
+mount -t tmpfs -o mode=1777 tmpfs /tmp
+mount -t tmpfs tmpfs /run
+
+# devtmpfs defaults device nodes to 0600 without mdev; make standard nodes usable by non-root agent
+chmod 666 /dev/null /dev/zero /dev/full /dev/random /dev/urandom /dev/tty /dev/ptmx 2>/dev/null || true
+chmod 620 /dev/ttyAMA0 2>/dev/null || true
+chown 1000:1000 /dev/ttyAMA0 2>/dev/null || true
+
+hostname opencode-os
+
+# Load kernel modules for networking, state disk, and RTC
+modprobe virtio_net 2>/dev/null || true
+modprobe ext4 2>/dev/null || true
+modprobe rtc_pl031 2>/dev/null || true
+
+# Sync wall clock from hardware RTC if available (needed for TLS certs)
+if [ -e /dev/rtc0 ]; then
+  hwclock -s -u 2>/dev/null || true
+fi
+
+# Bring up loopback and QEMU user-net (static slirp config — zero DHCP delay)
+ip link set lo up
+if ip link show eth0 >/dev/null 2>&1; then
+  ip link set eth0 up
+  ip addr add 10.0.2.15/24 dev eth0 2>/dev/null || true
+  ip route add default via 10.0.2.2 2>/dev/null || true
+fi
+
+# Parse kernel cmdline options (opencode.rows=N opencode.cols=N opencode.shell=1)
+ROWS=40
+COLS=120
+SHELL_MODE=0
+for arg in $(cat /proc/cmdline); do
+  case "$arg" in
+    opencode.rows=*) ROWS="${arg#opencode.rows=}" ;;
+    opencode.cols=*) COLS="${arg#opencode.cols=}" ;;
+    opencode.shell=1) SHELL_MODE=1 ;;
+  esac
+done
+
+# Mount persistent state disk at /home/agent (auto-format if blank), or fall back to tmpfs
+STATE_MOUNTED=0
+if [ -b /dev/vdb ]; then
+  if ! mount -t ext4 -o noatime /dev/vdb /home/agent 2>/dev/null; then
+    mkfs.ext4 -q -F -L opencode-state /dev/vdb >/dev/null 2>&1
+    mount -t ext4 -o noatime /dev/vdb /home/agent
+  fi
+  STATE_MOUNTED=1
+else
+  mount -t tmpfs tmpfs /home/agent
+fi
+chown 1000:1000 /home/agent
+chmod 755 /home/agent
+
+# Configure serial console size
+stty rows "$ROWS" cols "$COLS" < /dev/ttyAMA0 2>/dev/null || true
+
+# Print concise boot timing before launching
+UPTIME="$(cut -d' ' -f1 /proc/uptime 2>/dev/null || echo '?')"
+printf '\r\n\033[2mopencode-os · booted in %ss\033[0m\r\n' "$UPTIME" > /dev/ttyAMA0
+
+export TERM=xterm-256color
+export COLORTERM=truecolor
+
+if [ "$SHELL_MODE" = "1" ]; then
+  setsid cttyhack /bin/sh -l < /dev/ttyAMA0 > /dev/ttyAMA0 2>&1
+else
+  setsid cttyhack su -s /bin/sh agent -c \
+    "export HOME=/home/agent TERM=xterm-256color COLORTERM=truecolor PATH=/usr/local/bin:/usr/bin:/bin; cd /home/agent; exec /usr/local/bin/opencode --standalone" \
+    < /dev/ttyAMA0 > /dev/ttyAMA0 2>&1
+  RC=$?
+  if [ "$RC" -ne 0 ] && [ "$RC" -ne 130 ]; then
+    printf '\r\n[opencode-os] opencode exited with code %s — dropping to shell (exit to power off)\r\n' "$RC" > /dev/ttyAMA0
+    setsid cttyhack /bin/sh -l < /dev/ttyAMA0 > /dev/ttyAMA0 2>&1
+  fi
+fi
+
+# Cleanly flush and unmount persistent state before powering off
+sync
+if [ "$STATE_MOUNTED" = "1" ]; then
+  umount /home/agent 2>/dev/null || mount -o remount,ro /home/agent 2>/dev/null || true
+fi
+sync
+poweroff -f
