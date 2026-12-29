@@ -1,0 +1,8 @@
+.DS_Store
+build/
+*.qcow2
+*.iso
+*.img
+*.log
+tmp/
+.venv/
